@@ -1,0 +1,8 @@
+numpy==1.26.4
+mmengine==0.10.7
+mmdet==3.3.0
+nuscenes-devkit==1.2.0
+pandas==2.3.3
+matplotlib
+opencv-python<4.12
+# Install torch 2.1.0+cu118, torchvision 0.16.0, MMCV 2.1.0 and MMDetection3D 1.4.0 using notebook instructions.
