@@ -1,0 +1,6 @@
+Strategy    Keep-Far  Keep-Near  Optimized-Keep-Far  Random
+Budget (%)                                                 
+25.0          51.591     47.758               6.757   3.752
+50.0          95.361     93.283               9.732   7.243
+75.0         147.162    145.328              11.563  10.944
+<Figure size 1300x600 with 1 Axes>

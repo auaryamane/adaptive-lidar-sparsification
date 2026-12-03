@@ -1,0 +1,6 @@
+<Figure size 1200x600 with 1 Axes>
+Strategy    Keep-Far  Keep-Near  Random
+Budget (%)                             
+25.0          62.174     55.310   5.089
+50.0          93.196     99.855   9.502
+75.0         153.895    143.476   9.947

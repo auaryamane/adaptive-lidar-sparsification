@@ -1,0 +1,12 @@
+        Experiment  Input_Points  Sampling_ms  Inference_ms  Total_ms  \
+0    E0 - Baseline      266220.8        0.000       254.974   254.974   
+1      E1 - Random      133110.4       15.195       110.805   126.000   
+2   E2B - Keep-Far      133110.4       85.737       109.710   195.447   
+3  E2C - Optimized      133110.4       14.282       113.850   128.132   
+
+    P95_ms  GPU_Memory_MB    FPS  
+0  282.239        509.364  3.922  
+1  136.527        425.596  7.937  
+2  228.057        458.874  5.116  
+3  139.727        470.158  7.804  
+<Figure size 1200x600 with 1 Axes>

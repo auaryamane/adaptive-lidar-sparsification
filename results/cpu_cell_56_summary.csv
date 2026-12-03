@@ -1,0 +1,12 @@
+Unnamed: 0,Detection Class,Strategy,Budget (%),Distance Group,Objects,Mean_Retention,Survival_Rate,Loss_Rate,Sparse_Rate
+0,barrier,E1 - Random,25.0,Far,141,23.26,58.16,41.84,99.86
+1,barrier,E1 - Random,25.0,Mid,240,24.60,86.25,13.75,57.25
+2,barrier,E1 - Random,25.0,Near,34,25.51,95.29,4.71,19.41
+3,barrier,E1 - Random,50.0,Far,141,49.22,82.98,17.02,94.47
+4,barrier,E1 - Random,50.0,Mid,240,50.74,95.58,4.42,35.17
+...,...,...,...,...,...,...,...,...,...
+247,truck,E2B - Keep-Far,50.0,Mid,54,70.42,100.00,0.00,3.70
+248,truck,E2B - Keep-Far,50.0,Near,21,41.83,100.00,0.00,0.00
+249,truck,E2B - Keep-Far,75.0,Far,62,98.88,100.00,0.00,37.42
+250,truck,E2B - Keep-Far,75.0,Mid,54,91.92,100.00,0.00,1.85
+251,truck,E2B - Keep-Far,75.0,Near,21,68.39,100.00,0.00,0.00

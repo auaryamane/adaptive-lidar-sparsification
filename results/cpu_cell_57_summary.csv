@@ -1,0 +1,12 @@
+Strategy,E1 - Random,E2A - Keep-Near,E2B - Keep-Far,Improvement (pp),Objects
+Detection Class,Unnamed: 1_level_1,Unnamed: 2_level_1,Unnamed: 3_level_1,Unnamed: 4_level_1,Unnamed: 5_level_1
+barrier,82.98,48.51,96.45,13.48,141
+bicycle,80.0,27.0,95.0,15.0,20
+bus,95.59,75.93,99.32,3.73,59
+car,79.78,54.06,95.76,15.98,552
+construction_vehicle,86.67,56.0,94.67,8.0,15
+motorcycle,64.67,33.33,89.33,24.67,30
+pedestrian,69.75,36.01,94.48,24.72,326
+traffic_cone,47.88,16.97,85.45,37.58,33
+trailer,100.0,50.0,100.0,0.0,2
+truck,90.97,73.87,97.42,6.45,62

@@ -1,0 +1,30 @@
+Loads checkpoint by local backend from path: /content/checkpoints/centerpoint.pth
+11/26 00:34:34 - mmengine - WARNING - v1.0-mini is not a meta file, simply parsed as meta information
+CenterPoint inference completed
+Input points: 142398
+Detections: 48
+
+ROS 2 DEMONSTRATION RESULTS
+Input points: 142398
+Detected objects: 48
+car 0.757
+car 0.723
+car 0.592
+car 0.572
+car 0.532
+car 0.509
+car 0.413
+car 0.385
+car 0.385
+car 0.355
+
+ROS 2 PIPELINE COMPLETED SUCCESSFULLY
+
+[INFO] [1795653266.556006626] [lidar_publisher]: Published 284796 LiDAR points
+[INFO] [1795653266.589277096] [lidar_sparsification]: Sparsification: 284796 -> 142398 points; 16.36 ms
+[INFO] [1795653266.593815832] [centerpoint_detector]: Invoking pretrained CenterPoint
+/content/mmdetection3d/mmdet3d/models/task_modules/coders/centerpoint_bbox_coders.py:207: UserWarning: To copy construct from a tensor, it is recommended to use sourceTensor.clone().detach() or sourceTensor.clone().detach().requires_grad_(True), rather than torch.tensor(sourceTensor).
+  self.post_center_range = torch.tensor(
+/content/mmdetection3d/mmdet3d/models/task_modules/coders/centerpoint_bbox_coders.py:207: UserWarning: To copy construct from a tensor, it is recommended to use sourceTensor.clone().detach() or sourceTensor.clone().detach().requires_grad_(True), rather than torch.tensor(sourceTensor).
+  self.post_center_range = torch.tensor(
+[INFO] [1795653279.453608840] [centerpoint_detector]: Published 3D detection results
