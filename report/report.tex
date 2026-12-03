@@ -1,0 +1,115 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath,booktabs,graphicx,tikz,pgfplots,hyperref}
+\usetikzlibrary{positioning,arrows.meta}
+\pgfplotsset{compat=1.18}
+\hypersetup{colorlinks=true,urlcolor=blue,citecolor=blue}
+\title{Adaptive LiDAR Sparsification for Efficient Real-Time 3D Detection}
+\author{\IEEEauthorblockN{Akshay Aryamane}\IEEEauthorblockA{San Jos\'e State University\\CMPE 249: Intelligent Autonomous Systems, Fall 2026\\Instructor: Kaikai Liu\\GitHub: \textit{[Insert repository URL]} \quad Video demo: \textit{[Insert video URL]}}}
+\begin{document}
+\maketitle
+\begin{abstract}
+LiDAR-based 3D object detection is important for autonomous driving, but processing dense point clouds can increase latency and resource consumption. This project investigates whether distance-aware input sparsification can preserve detection accuracy better than uniform random sampling without retraining a detector. A pretrained pillar-based CenterPoint model is evaluated on 81 keyframes from the nuScenes-mini validation split. Random, near-prioritized and far-prioritized sampling are compared at retention budgets of 25, 50 and 75 percent. Far-prioritized sampling preserves more accuracy than random sampling at the two lower budgets, but global weighted sampling introduces substantial CPU overhead. To address this issue, a distance-bucket quota method is implemented and evaluated at 50 percent retention. The optimized method achieves 40.27 percent mean average precision (mAP), compared with 41.28 percent for full input and 38.99 percent for random sampling. In a separate benchmark on an NVIDIA Tesla T4, combined sampling and detection latency decreases from 254.97 to 128.13 ms. A single-frame ROS 2 demonstration integrates the sampling and detection components. The results suggest that distance-aware sampling is useful at moderate input budgets, although the small validation split and limited runtime measurements prevent conclusions about production driving performance.
+\end{abstract}
+\section{Introduction}
+Autonomous driving systems must detect vehicles, pedestrians and other road users under limited compute and latency budgets. LiDAR provides direct geometric measurements, but point density is uneven: nearby surfaces often produce many returns, whereas distant objects may have only a few. Removing points uniformly may therefore discard useful evidence from already sparse objects. The question studied here is whether distance-aware sampling can reduce processing cost while preserving more detection accuracy than random sampling at the same input budget.
+
+The initial hypothesis was that retaining more nearby points would be useful for perception. However, the density imbalance motivated a competing keep-far policy, which became the main focus of the experiments. The detector is kept fixed throughout, consistent with the course's pretrained-model track. The contributions of this project are:
+\begin{itemize}
+\item A controlled comparison of random, keep-near and keep-far sampling at three point budgets.
+\item A distance-bucket sampling implementation that reduces the overhead of global weighted sampling.
+\item Evaluation using nuScenes detection metrics, a separate GPU timing benchmark, and a functional ROS 2 integration demonstration.
+\end{itemize}
+\section{Related Work}
+PointPillars \cite{pillars} organizes point clouds into vertical pillars and uses a learned point encoder followed by a two-dimensional convolutional backbone. This avoids dense three-dimensional convolutions, but the resulting bird's-eye-view (BEV) feature map still has a fixed spatial extent. CenterPoint \cite{center} detects objects by predicting their centers and regressing dimensions, orientation and velocity. Its pillar-based implementation provides a practical pretrained baseline in MMDetection3D \cite{mmdet}. More recent point-cloud representation learning approaches such as Sonata \cite{sonata} explore transferable geometric features; they are not evaluated here because the goal is to isolate input sampling rather than compare architectures. The nuScenes dataset \cite{nuscenes} provides annotated driving scenes and a standardized detection evaluation protocol. Unlike work that changes the network or learns a sampling policy, this project uses simple distance-dependent preprocessing with a frozen model. No claim of state-of-the-art detection accuracy is made.
+\section{Methodology}
+\subsection{Dataset and detector}
+The nuScenes-mini dataset contains ten scenes and 404 annotated keyframes. The initial CPU experiments examine point distributions and object-level geometric preservation. Detection experiments use the official mini validation split of two scenes and 81 keyframes. The model is the public CenterPoint pillar-0.2 m checkpoint, with approximately 5.98 million parameters. Its input contains five features: $(x,y,z,i,\Delta t)$, where $i$ is intensity and $\Delta t$ is the time lag relative to the current keyframe. The original test pipeline aggregates the current sweep and up to nine historical sweeps, aligning coordinates and padding empty sweep histories when needed. The voxelization range is $[-51.2,51.2]$ m in both horizontal axes and $[-5,3]$ m vertically. The pillar scatter produces a $512\times512$ BEV grid. All model parameters and detection settings are unchanged across the official accuracy experiments.
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[node distance=4mm, every node/.style={font=\footnotesize}, b/.style={draw,rounded corners=2pt,minimum width=65mm,minimum height=7mm,align=center}, >=Latex]
+\node[b] (a) {nuScenes keyframe + historical sweeps};
+\node[b,below=of a] (b) {Coordinate alignment and time lag};
+\node[b,below=of b,fill=blue!8] (c) {Sparsification (or full input)};
+\node[b,below=of c] (d) {Pillar voxelization and feature encoding};
+\node[b,below=of d] (e) {BEV scatter, SECOND backbone, FPN};
+\node[b,below=of e] (f) {Center head and circle NMS};
+\node[b,below=of f] (g) {3D boxes, scores and nuScenes evaluation};
+\foreach \x/\y in {a/b,b/c,c/d,d/e,e/f,f/g} \draw[->] (\x)--(\y);
+\end{tikzpicture}
+\caption{Evaluation pipeline. Only the input sampling stage changes.}
+\label{fig:pipe}
+\end{figure}
+\subsection{Sampling policies}
+Let $P=\{p_i\}_{i=1}^{N}$ be the aggregated point cloud and $r_i=\sqrt{x_i^2+y_i^2}$ the horizontal distance from the LiDAR origin. For a retention budget $b$, the target number of points is $K=\mathrm{round}(bN)$. Sampling is performed without replacement and selected indices are sorted to preserve input order. The distance bands are near ($r<10$ m), mid ($10\leq r<30$ m), and far ($r\geq30$ m). Table~\ref{tab:weights} gives the relative weights used in the GPU experiments. These are selection weights, not fixed retention probabilities.
+\begin{table}[!h]\centering\caption{Sampling weights by distance band}\label{tab:weights}
+\begin{tabular}{lrrr}\toprule Policy & Near & Mid & Far\\\midrule Random (E1)&1&1&1\\Keep-near (E2A)&1&0.65&0.25\\Keep-far (E2B)&0.25&0.65&1\\\bottomrule\end{tabular}\end{table}
+For E1, $K$ indices are selected uniformly. E2A and E2B use NumPy weighted sampling without replacement, with initial probabilities $w_i/\sum_j w_j$. The full-input baseline E0 performs no sampling. Sparsification is inserted after sweep aggregation and before test-time augmentation and packing. Thus the budget refers to the aggregated cloud, including points that may later fall outside the voxelization range. The frame-specific seed is 42 plus the sample index. No labels are used to select points.
+\subsection{Optimized distance-bucket sampling}
+Global weighted sampling proved expensive on large multi-sweep clouds. E2C replaces it with uniform sampling inside each of three distance buckets. Let $n_j$ be the population and $w_j$ the keep-far weight for bucket $j$. The continuous quota is
+\begin{equation} q_j^*=\min(n_j,\lambda n_jw_j),\qquad \sum_j q_j^*=K.\end{equation}
+A binary search over $\lambda\in[0,4]$ finds the scale. Quotas are rounded down, and leftover points are assigned by largest fractional remainder subject to capacity. Each bucket is sampled uniformly without replacement; the selected indices are concatenated and sorted. Squared distance comparisons avoid square roots. This method retains the exact global budget for the tested finite point clouds. It is not distributionally identical to global weighted sampling, so its detection accuracy is evaluated independently.
+\subsection{ROS 2 integration}
+The demonstration uses ROS 2 Jazzy on Ubuntu 24.04 with Python 3.12. The detector remains in the existing Python 3.10 Conda environment. Four logical nodes run in one ROS process: a publisher, sampler, detection bridge and subscriber. A file-based bridge invokes the pretrained detector in a separate Python process, then returns detections as JSON in a ROS String message. The input is one preassembled multi-sweep frame, and the optimized policy retains 50 percent of points. This is a functional demonstration, not a streaming deployment.
+\begin{figure}[!h]\centering
+\begin{tikzpicture}[node distance=5mm, every node/.style={font=\footnotesize}, b/.style={draw,minimum width=62mm,minimum height=7mm,align=center},>=Latex]
+\node[b] (a) {LiDAR publisher};\node[b,below=of a] (b) {Optimized keep-far node};\node[b,below=of b] (c) {CenterPoint bridge (Python 3.10)};\node[b,below=of c] (d) {Detection subscriber};
+\draw[->] (a)--node[right,font=\scriptsize]{/lidar/points}(b);\draw[->] (b)--node[right,font=\scriptsize]{/lidar/filtered}(c);\draw[->] (c)--node[right,font=\scriptsize]{/detections\_3d}(d);
+\end{tikzpicture}\caption{Minimal ROS 2 demonstration. Point clouds use PointCloud2; detections use JSON strings.}\end{figure}
+\section{Experiments and Ablation Studies}
+\subsection{Setup and metrics}
+Initial geometric experiments ran on Anaconda Cloud CPU. GPU experiments ran in Google Colab with a Tesla T4 (14.56 GB available), PyTorch 2.1.0+cu118, MMCV 2.1.0, MMEngine 0.10.7, MMDetection 3.3.0 and MMDetection3D 1.4.0. The detector uses batch size one and evaluation mode. No training or fine-tuning is performed.
+
+The official nuScenes evaluator computes average precision using horizontal center-distance matching at 0.5, 1, 2 and 4 m, averaged over ten classes. NDS combines mAP with five true-positive error measures (translation, scale, orientation, velocity and attribute):
+\begin{equation} \mathrm{NDS}=\frac{5\mathrm{mAP}+\sum_{e\in E}(1-\min(1,e))}{10}.\end{equation}
+The final timing benchmark measures sampling and detector execution separately using synchronized CUDA timing boundaries. Ten evenly spaced validation frames are preloaded; each configuration has three warm-up runs and three measured repetitions per frame (30 measurements). Combined latency is the sum of sampling and detector time, excluding disk I/O, sweep aggregation, batch assembly and ROS communication. FPS is the reciprocal of mean combined latency, and GPU memory is peak allocated PyTorch memory per configuration.
+\subsection{Geometric preservation and preliminary detection}
+The initial CPU experiments indicated that keep-far sampling protects sparse distant objects. At 50 percent retention, the recorded far-object survival rates were 77.73 percent for random and 95.28 percent for keep-far; far-pedestrian survival was 69.75 and 94.48 percent respectively. These are geometric preservation measures, not detection recall. A single-frame detector smoke test used 34,688 points and class-aware one-to-one matching within 2 m at confidence 0.3. Table~\ref{tab:smoke} summarizes the exploratory results. The smoke test used simplified annotation and range filters and is not the official benchmark.
+\begin{table}[!h]\centering\caption{Exploratory single-frame detection (percent)}\label{tab:smoke}
+\begin{tabular}{lrrr}\toprule Policy & Precision & Recall & F1\\\midrule Full &77.14&81.82&79.41\\Random 50&71.88&69.70&70.77\\Keep-near 50&60.61&60.61&60.61\\Keep-far 50&72.22&78.79&75.36\\\bottomrule\end{tabular}\end{table}
+\subsection{Official multi-sweep accuracy}
+Table~\ref{tab:ablation} reports all original configurations and the optimized 50 percent experiment. Keep-far improves mAP over random by 1.89 and 1.56 percentage points at 25 and 50 percent retention, respectively. At 75 percent retention random is slightly better in mAP. Keep-near performs worse than both alternatives at every tested budget. The optimized method preserves 97.55 percent of baseline mAP while using half the input points. Its NDS is slightly higher than baseline, but this difference should not be interpreted as statistically significant.
+\begin{table}[!h]\centering\caption{Official nuScenes-mini validation results (percent)}\label{tab:ablation}
+\begin{tabular}{lrrr}\toprule Policy & Budget & mAP & NDS\\\midrule Full&100&41.28&47.76\\Random&25&34.30&43.67\\&50&38.99&46.89\\&75&41.28&47.60\\Keep-near&25&31.17&41.12\\&50&37.51&45.51\\&75&39.82&47.12\\Keep-far&25&36.19&45.15\\&50&40.54&47.94\\&75&41.14&47.98\\Optimized&50&40.27&48.15\\\bottomrule\end{tabular}\end{table}
+\begin{figure}[!t]\centering
+\begin{tikzpicture}\begin{axis}[width=\columnwidth,height=5cm,xlabel={Point budget (\%)},ylabel={mAP (\%)},xtick={25,50,75,100},legend style={font=\scriptsize,at={(0.02,0.98)},anchor=north west},grid=major,ymin=30,ymax=43]
+\addplot+[mark=o] coordinates {(25,34.30)(50,38.99)(75,41.28)(100,41.28)};\addlegendentry{Random}
+\addplot+[mark=triangle] coordinates {(25,31.17)(50,37.51)(75,39.82)(100,41.28)};\addlegendentry{Keep-near}
+\addplot+[mark=square] coordinates {(25,36.19)(50,40.54)(75,41.14)(100,41.28)};\addlegendentry{Keep-far}
+\addplot+[only marks,mark=diamond*,mark size=3pt] coordinates {(50,40.27)};\addlegendentry{Optimized}
+\end{axis}\end{tikzpicture}\caption{Accuracy ablation. All policies share the full-input baseline at 100 percent.}\end{figure}
+\subsection{Sampling overhead and optimization}
+A standalone CPU sampling benchmark used ten multi-sweep frames and five repetitions per strategy and budget. The optimized implementation reduces sampling time substantially (Table~\ref{tab:sampling}). At 50 percent retention it is 9.80 times faster than original keep-far in this standalone benchmark. The integrated benchmark below gives a different speedup because it includes transform and tensor handling overhead.
+\begin{table}[!h]\centering\caption{Standalone sampling latency (ms)}\label{tab:sampling}
+\begin{tabular}{lrrr}\toprule Policy &25\%&50\%&75\%\\\midrule Random&3.752&7.243&10.944\\Keep-near&47.758&93.283&145.328\\Keep-far&51.591&95.361&147.162\\Optimized&6.757&9.732&11.563\\\bottomrule\end{tabular}\end{table}
+\subsection{Final computational benchmark}
+The optimized policy achieves 128.132 ms combined latency versus 254.974 ms for full input, a 49.75 percent reduction. It is only 2.132 ms slower than random sampling while achieving 1.28 percentage points higher mAP. The integrated sampling stage is approximately six times faster than original keep-far. Peak allocated GPU memory falls by 7.70 percent relative to full input, but remains higher than random sampling. Table~\ref{tab:perf} and Fig.~\ref{fig:lat} summarize the measurements.
+\begin{table*}[!t]\centering\caption{Final benchmark: 10 preloaded frames, 30 measured runs per configuration}\label{tab:perf}
+\begin{tabular}{lrrrrrrrr}\toprule Policy & Budget (\%) & Mean points & Sampling (ms)& Detector (ms)& Combined (ms)& P95 (ms)& GPU MiB & FPS\\\midrule Full&100&266221&0.000&254.974&254.974&282.239&509.364&3.922\\Random&50&133110&15.195&110.805&126.000&136.527&425.596&7.937\\Keep-far&50&133110&85.737&109.710&195.447&228.057&458.874&5.116\\Optimized&50&133110&14.282&113.850&128.132&139.727&470.158&7.804\\\bottomrule\end{tabular}\end{table*}
+\begin{figure}[!h]\centering
+\begin{tikzpicture}\begin{axis}[width=\columnwidth,height=5cm,ybar stacked,bar width=13pt,ylabel={Mean latency (ms)},symbolic x coords={Full,Random,Keep-far,Optimized},xtick=data,ymin=0,ymax=290,legend style={font=\scriptsize,at={(0.98,0.98)},anchor=north east},grid=major]
+\addplot+[fill=orange!65] coordinates {(Full,0)(Random,15.195)(Keep-far,85.737)(Optimized,14.282)};\addlegendentry{Sampling}
+\addplot+[fill=blue!45] coordinates {(Full,254.974)(Random,110.805)(Keep-far,109.710)(Optimized,113.850)};\addlegendentry{Detector}
+\end{axis}\end{tikzpicture}\caption{Combined processing latency, excluding data loading and ROS 2.}\label{fig:lat}\end{figure}
+\begin{figure}[!h]\centering
+\begin{tikzpicture}\begin{axis}[width=\columnwidth,height=5cm,xlabel={Combined latency (ms)},ylabel={mAP (\%)},xmin=110,xmax=280,ymin=38.5,ymax=42,grid=major]
+\addplot[only marks,mark=*,blue] coordinates {(254.974,41.28)(126,38.987)(195.447,40.543)(128.132,40.27)};
+\node[font=\scriptsize,anchor=south east] at (axis cs:254.974,41.28){Full};\node[font=\scriptsize,anchor=west] at (axis cs:126,38.987){Random};\node[font=\scriptsize,anchor=south] at (axis cs:195.447,40.543){Keep-far};\node[font=\scriptsize,anchor=south west] at (axis cs:128.132,40.27){Optimized};
+\end{axis}\end{tikzpicture}\caption{Accuracy--latency trade-off at 50 percent retention, plus full baseline.}\end{figure}
+\section{Failure Analysis and Limitations}
+\subsection{Negative results}
+The original keep-near hypothesis was not supported by the observed mAP results. A likely explanation is that removing distant returns disproportionately affects objects with limited geometric evidence, although this mechanism is not directly isolated by the detector experiments. The original keep-far method also introduced a major CPU bottleneck: at 75 percent retention its logged test iteration time was 437.3 ms, compared with 373.3 ms for the full baseline. The standalone sampling benchmark identified weighted selection as a costly stage. Bucket quotas addressed this issue without changing the network. At 75 percent retention random slightly outperformed keep-far in mAP, showing that distance awareness is not universally better.
+
+Motorcycle AP fell from approximately 49.0 percent in the full baseline to 43.0 percent with optimized keep-far; car AP remained close to baseline (87.5 versus 87.2 percent), as did pedestrian AP (87.3 versus 86.2 percent). These class differences suggest that the sampling policy does not affect all objects equally. No causal explanation for the motorcycle drop is established. Three categories have zero reported instances in the validation dataset counts, limiting interpretation of their zero AP. The initial single-frame visualization showed overlapping predicted and ground-truth boxes as well as unmatched boxes; this is qualitative evidence only. Raw point coordinates and prediction arrays were not available during report preparation, so no reconstructed qualitative plot is presented as measured data.
+\subsection{Scope and reproducibility}
+The official accuracy results use one seed and two validation scenes. They do not establish statistical significance or generalization to new sensors, weather, or the full nuScenes benchmark. The timing benchmark uses only ten frames, repeated in configuration order; GPU warm-up and shared Colab resources may affect comparisons. The fixed BEV grid also limits how much computation can be saved by removing points. The measured 7.804 FPS is sequential processing throughput, not a demonstrated real-time driving deadline. The ROS 2 demonstration was backed up successfully, but the actual subscriber output and timing were not retained in the report evidence; no detection count or ROS latency is claimed. The file bridge and per-invocation model loading are unsuitable for sustained streaming without further engineering.
+\section{Conclusion and Future Work}
+Distance-aware LiDAR sparsification can preserve more detection accuracy than random sampling at aggressive point budgets in the tested mini validation split. The optimized keep-far method retains half the input, achieves 40.27 percent mAP and 48.15 percent NDS, and nearly halves combined sampling and detector latency relative to full input. Its accuracy is higher than random at the same budget with comparable measured latency. These results were obtained without training or modifying CenterPoint. Future work should validate across more scenes and seeds, examine distance-specific detection errors, and replace the demonstration bridge with a persistent ROS 2 inference process before measuring sustained end-to-end latency on edge hardware.
+\begin{thebibliography}{9}
+\bibitem{pillars} A. H. Lang et al., ``PointPillars: Fast Encoders for Object Detection from Point Clouds,'' in CVPR, 2019.
+\bibitem{center} T. Yin, X. Zhou, and P. Kr\"ahenb\"uhl, ``Center-based 3D Object Detection and Tracking,'' in CVPR, 2021. \url{https://arxiv.org/abs/2006.11275}
+\bibitem{nuscenes} H. Caesar et al., ``nuScenes: A Multimodal Dataset for Autonomous Driving,'' in CVPR, 2020. \url{https://www.nuscenes.org/}
+\bibitem{mmdet} OpenMMLab, ``MMDetection3D: Open-source 3D object detection toolbox,'' v1.4.0. \url{https://github.com/open-mmlab/mmdetection3d}
+\bibitem{sonata} X. Wu et al., ``Sonata: Self-Supervised Learning of Reliable Point Representations,'' in CVPR, 2025. \url{https://github.com/facebookresearch/sonata}
+\bibitem{ros} Open Robotics, ``ROS 2 Jazzy Jalisco documentation.'' \url{https://docs.ros.org/en/jazzy/}
+\end{thebibliography}
+\end{document}
