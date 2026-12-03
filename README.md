@@ -46,9 +46,9 @@ Small validation split (two scenes), single accuracy seed, limited class coverag
 
 ## Submission links
 
-- GitHub: add actual repository URL after pushing.
+- GitHub: https://github.com/auaryamane/adaptive-lidar-sparsification.
 - Video demo: add actual URL after recording.
-- Report: `report/report.pdf` (link placeholders still need updating).
+- Report: `report/Adaptive_LiDAR_Submission.pdf` .
 
 ## References
 
